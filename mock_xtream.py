@@ -163,7 +163,7 @@ def demo_library(live, movies, series, direct_movies):
                             "Örnek içerik açıklaması.", "", seasons))
     demo_direct = [(id_, "Örnek Film %d" % index, category, poster, year, rating, minutes)
                    for index, (id_, _name, category, poster, year, rating, minutes)
-                   in enumerate(direct_movies, start=1)]
+                   in enumerate(direct_movies, start=len(movies) + 1)]
     return live, demo_movies, demo_series, demo_direct
 
 
@@ -193,6 +193,9 @@ class Handler(BaseHTTPRequestHandler):
     extra_series = []
     # Base address for poster links; None falls back to the incoming Host header.
     public_url = None
+    # What server_info reports, so the app builds stream addresses against the real panel.
+    bind_host = "127.0.0.1"
+    bind_port = 8765
 
     def log_message(self, format, *args):
         sys.stderr.write("%s %s\n" % (self.command, self.path))
@@ -262,11 +265,19 @@ class Handler(BaseHTTPRequestHandler):
                 "status": "Active", "exp_date": "1900000000", "is_trial": "0",
                 "active_cons": "1", "created_at": "1600000000", "max_connections": "2",
             },
-            "server_info": {
-                "url": "127.0.0.1", "port": "8765", "https_port": "443",
-                "server_protocol": "http", "timezone": "Europe/Istanbul",
-            },
+            "server_info": self.server_info(),
         })
+
+    def server_info(self):
+        # A public URL wins: the app must reach the panel through it, not through a local address.
+        if self.public_url:
+            base = urlparse(self.public_url)
+            default_port = 443 if base.scheme == "https" else 80
+            return {"url": base.hostname, "port": str(base.port or default_port), "https_port": "443",
+                    "server_protocol": base.scheme, "timezone": "Europe/Istanbul"}
+        host = "127.0.0.1" if self.bind_host == "0.0.0.0" else self.bind_host
+        return {"url": host, "port": str(self.bind_port), "https_port": "443",
+                "server_protocol": "http", "timezone": "Europe/Istanbul"}
 
     def api(self, action, query):
         base = self.public_base()
@@ -386,6 +397,8 @@ def main():
         LIVE, MOVIES, SERIES, DIRECT_MOVIES = demo_library(LIVE, MOVIES, SERIES, DIRECT_MOVIES)
     Handler.vod_mode = arguments.vod_mode
     Handler.public_url = arguments.public_url
+    Handler.bind_host = arguments.host
+    Handler.bind_port = arguments.port
     Handler.extra_films = generated_films(max(0, arguments.films - len(MOVIES) - len(DIRECT_MOVIES)))
     Handler.extra_series = generated_series(max(0, arguments.series - len(SERIES)))
     server = ThreadingHTTPServer((arguments.host, arguments.port), Handler)
