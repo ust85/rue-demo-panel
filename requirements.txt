@@ -1,0 +1,1 @@
+# rueiptv demo panel: only the Python standard library, nothing to install.
