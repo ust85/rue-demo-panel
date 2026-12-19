@@ -13,10 +13,11 @@ everything plays.
 `--films` and `--series` pad the handpicked titles with generated ones up to that many
 in all, to see how the app copes with a library the size of a real one.
 
-`--demo` replaces every real title, person and provider with generic ones ("Örnek
-Kanal 1", "Örnek Film 2", …) for a public demo, and `--public-url` prefixes the
-poster links with that base address instead of the incoming Host header. On Render
-(free web service): build command `pip install -r requirements.txt`, start command
+`--demo` replaces every real title, person and provider with generic English ones ("Sample
+Channel 1", "Sample Film 2", …), categories and genres included, for a public demo; and
+`--public-url` prefixes the poster links with that base address instead of the incoming
+Host header. On Render (free web service): build command `pip install -r requirements.txt`,
+start command
 `python mock_xtream.py --host 0.0.0.0 --port $PORT --demo --public-url https://<service>.onrender.com`.
 
 Then add `http://demo:secret@127.0.0.1:8765` as an Xtream source in the app.
@@ -121,47 +122,68 @@ SERIES = [
 ]
 
 
-def generated_films(count):
+def generated_films(count, demo=False):
     """Films numbered on from the handpicked ones, so their ids stay the same between runs."""
     films = []
     for id_ in range(max(movie[0] for movie in MOVIES) + 1, max(movie[0] for movie in MOVIES) + 1 + count):
         template = MOVIES[id_ % len(MOVIES)]
-        films.append((id_, "Film %05d" % id_, template[2], "p%02d" % (id_ % 10 + 1), 1970 + id_ % 55,
+        films.append((id_, ("Sample Film %05d" if demo else "Film %05d") % id_, template[2],
+                      "p%02d" % (id_ % 10 + 1), 1970 + id_ % 55,
                       5.0 + id_ % 40 / 10, 80 + id_ % 90, "mp4", template[8], template[9], template[10]))
     return films
 
 
-def generated_series(count):
+def generated_series(count, demo=False):
     series = []
     for id_ in range(max(s[0] for s in SERIES) + 1, max(s[0] for s in SERIES) + 1 + count):
         template = SERIES[id_ % len(SERIES)]
-        series.append((id_, "Dizi %05d" % id_, template[2], "p%02d" % (id_ % 10 + 1), 1970 + id_ % 55,
-                       5.0 + id_ % 40 / 10, template[6], template[7], template[8],
-                       [(1, ["Birinci Bölüm", "İkinci Bölüm", "Üçüncü Bölüm"])]))
+        episodes = (["Sample Episode 1", "Sample Episode 2", "Sample Episode 3"] if demo
+                    else ["Birinci Bölüm", "İkinci Bölüm", "Üçüncü Bölüm"])
+        series.append((id_, ("Sample Series %05d" if demo else "Dizi %05d") % id_, template[2],
+                       "p%02d" % (id_ % 10 + 1), 1970 + id_ % 55,
+                       5.0 + id_ % 40 / 10, template[6], template[7], template[8], [(1, episodes)]))
     return series
 
 
+# English for the category and genre names, which the demo keeps and so has to translate.
+ENGLISH = {
+    "Ulusal": "National", "Spor": "Sports", "Aksiyon": "Action", "Bilim Kurgu": "Sci-Fi",
+    "Belgesel": "Documentary", "Yerli Dizi": "Local Series", "Yabancı Dizi": "Foreign Series",
+    "Polisiye": "Crime", "Dram": "Drama", "Tarih": "History",
+}
+
+
+def demo_categories():
+    """The categories with their names in English, ids as they are."""
+    return [
+        [dict(category, category_name=ENGLISH.get(category["category_name"], category["category_name"]))
+         for category in categories]
+        for categories in (LIVE_CATEGORIES, VOD_CATEGORIES, SERIES_CATEGORIES)
+    ]
+
+
 def demo_library(live, movies, series, direct_movies):
-    """Generic content for a public demo: no real titles, people or providers.
+    """Generic English content for a public demo: no real titles, people or providers.
 
     Ids, categories, posters, years and ratings stay, so the library keeps its shape
     (seasons, episode counts, category spread); only what a viewer could read changes.
     """
-    live = [(id_, "Örnek Kanal %d" % index, category, poster)
+    live = [(id_, "Sample Channel %d" % index, category, poster)
             for index, (id_, _name, category, poster) in enumerate(live, start=1)]
     demo_movies = []
     for index, movie in enumerate(movies, start=1):
         id_, _name, category, poster, year, rating, minutes, ext = movie[:8]
-        demo_movies.append((id_, "Örnek Film %d" % index, category, poster, year, rating, minutes, ext,
-                            "Örnek içerik açıklaması.", "", ""))
+        demo_movies.append((id_, "Sample Film %d" % index, category, poster, year, rating, minutes, ext,
+                            "A sample description of the content.", "", ""))
     demo_series = []
     for index, entry in enumerate(series, start=1):
         id_, _name, category, poster, year, rating, genre = entry[:7]
-        seasons = [(season, ["Örnek Bölüm %d" % number for number in range(1, len(titles) + 1)])
+        seasons = [(season, ["Sample Episode %d" % number for number in range(1, len(titles) + 1)])
                    for season, titles in entry[9]]
-        demo_series.append((id_, "Örnek Dizi %d" % index, category, poster, year, rating, genre,
-                            "Örnek içerik açıklaması.", "", seasons))
-    demo_direct = [(id_, "Örnek Film %d" % index, category, poster, year, rating, minutes)
+        demo_series.append((id_, "Sample Series %d" % index, category, poster, year, rating,
+                            ENGLISH.get(genre, genre),
+                            "A sample description of the content.", "", seasons))
+    demo_direct = [(id_, "Sample Film %d" % index, category, poster, year, rating, minutes)
                    for index, (id_, _name, category, poster, year, rating, minutes)
                    in enumerate(direct_movies, start=len(movies) + 1)]
     return live, demo_movies, demo_series, demo_direct
@@ -344,7 +366,7 @@ class Handler(BaseHTTPRequestHandler):
             for series in SERIES + self.extra_series:
                 if series[0] == wanted:
                     return self.send(200, json.dumps({
-                        "seasons": [{"season_number": season, "name": "Sezon %d" % season} for season, _ in series[9]],
+                        "seasons": [{"season_number": season, "name": "Season %d" % season} for season, _ in series[9]],
                         "episodes": episodes_of(series),
                     }))
             return self.send(200, "{}")
@@ -380,7 +402,7 @@ def main():
     parser.add_argument("--host", default="127.0.0.1", help="Bind address; 0.0.0.0 on a host like Render")
     parser.add_argument("--port", type=int, default=int(os.environ.get("PORT") or 8765))
     parser.add_argument("--demo", action="store_true",
-                        help="Replace every real title, person and provider with generic ones")
+                        help="Replace every real title, person and provider with generic English ones")
     parser.add_argument("--public-url", default=None,
                         help="Public base URL for poster links, e.g. https://rue-demo-panel.onrender.com")
     parser.add_argument(
@@ -393,14 +415,16 @@ def main():
     parser.add_argument("--series", type=int, default=0, help="How many series to serve in all")
     arguments = parser.parse_args()
     if arguments.demo:
-        global LIVE, MOVIES, SERIES, DIRECT_MOVIES
+        global LIVE, MOVIES, SERIES, DIRECT_MOVIES, LIVE_CATEGORIES, VOD_CATEGORIES, SERIES_CATEGORIES
         LIVE, MOVIES, SERIES, DIRECT_MOVIES = demo_library(LIVE, MOVIES, SERIES, DIRECT_MOVIES)
+        LIVE_CATEGORIES, VOD_CATEGORIES, SERIES_CATEGORIES = demo_categories()
     Handler.vod_mode = arguments.vod_mode
     Handler.public_url = arguments.public_url
     Handler.bind_host = arguments.host
     Handler.bind_port = arguments.port
-    Handler.extra_films = generated_films(max(0, arguments.films - len(MOVIES) - len(DIRECT_MOVIES)))
-    Handler.extra_series = generated_series(max(0, arguments.series - len(SERIES)))
+    Handler.extra_films = generated_films(
+        max(0, arguments.films - len(MOVIES) - len(DIRECT_MOVIES)), arguments.demo)
+    Handler.extra_series = generated_series(max(0, arguments.series - len(SERIES)), arguments.demo)
     server = ThreadingHTTPServer((arguments.host, arguments.port), Handler)
     print("Mock Xtream panel on http://%s:%s as %s / %s (vod-mode=%s%s)"
           % (arguments.host, arguments.port, USERNAME, PASSWORD, arguments.vod_mode,
